@@ -6,10 +6,6 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="SixLabors.ImageSharp" />
-    </ItemGroup>
-
-    <ItemGroup>
       <ProjectReference Include="..\XnbReader.Core\XnbReader.Core.csproj" />
     </ItemGroup>
 

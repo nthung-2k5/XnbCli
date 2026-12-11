@@ -1,8 +1,5 @@
-﻿using System.Numerics;
-using System.Runtime.InteropServices;
+﻿using System.Runtime.CompilerServices;
 using Serilog;
-using SixLabors.ImageSharp;
-using SixLabors.ImageSharp.PixelFormats;
 using XnbReader.Buffers;
 using XnbReader.MonoGameShims.Helpers;
 
@@ -55,25 +52,7 @@ public sealed class Texture2D(SurfaceFormat format, int width, int height, Memor
                 using var temp = MemoryOwner<byte>.Allocate(length);
                 reader.BaseStream.ReadExactly(temp.Span);
 
-                dataOwner = surfaceFormat switch
-                {
-                    SurfaceFormat.Bgr565 => DecompressPrimitive<Bgr565>(temp),
-                    SurfaceFormat.Bgra5551 => DecompressPrimitive<Bgra5551>(temp),
-                    SurfaceFormat.Bgra4444 => DecompressPrimitive<Bgra4444>(temp),
-                    SurfaceFormat.NormalizedByte2 => DecompressPrimitive<NormalizedByte2>(temp),
-                    SurfaceFormat.NormalizedByte4 => DecompressPrimitive<NormalizedByte4>(temp),
-                    SurfaceFormat.Rgba1010102 => DecompressPrimitive<Rgba1010102>(temp),
-                    SurfaceFormat.Rg32 => DecompressPrimitive<Rg32>(temp),
-                    SurfaceFormat.Rgba64 => DecompressPrimitive<Rgba64>(temp),
-                    SurfaceFormat.Alpha8 => DecompressPrimitive<A8>(temp),
-                    SurfaceFormat.Single => Decompress<float>(temp, static v => new Rgba32(v, v, v)),
-                    SurfaceFormat.Vector2 => Decompress<Vector2>(temp, static v => new Rgba32(new Vector3(v, 1))),
-                    SurfaceFormat.HdrBlendable or SurfaceFormat.Vector4 => DecompressPrimitive<RgbaVector>(temp),
-                    SurfaceFormat.HalfSingle => DecompressPrimitive<HalfSingle>(temp),
-                    SurfaceFormat.HalfVector2 => DecompressPrimitive<HalfVector2>(temp),
-                    SurfaceFormat.HalfVector4 => DecompressPrimitive<HalfVector4>(temp),
-                    _ => MemoryOwner<byte>.Empty
-                };
+                dataOwner = ExpandToRgba32(surfaceFormat, temp);
 
                 if (dataOwner.Length == 0)
                 {
@@ -108,38 +87,37 @@ public sealed class Texture2D(SurfaceFormat format, int width, int height, Memor
         }
 
         return new Texture2D(surfaceFormat, width, height, dataOwner);
+    }
 
-        static MemoryOwner<byte> DecompressPrimitive<TPixel>(MemoryOwner<byte> data) where TPixel: unmanaged, IPixel<TPixel>
-        {
-            var span = MemoryMarshal.Cast<byte, TPixel>(data.Span);
+    /// <summary>
+    /// Expands packed texels of <paramref name="format"/> into RGBA32, or returns an empty buffer if the format has no
+    /// converter (block-compressed and <see cref="SurfaceFormat.Color"/> data are handled by the caller).
+    /// </summary>
+    internal static MemoryOwner<byte> ExpandToRgba32(SurfaceFormat format, MemoryOwner<byte> packed) => format switch
+    {
+        SurfaceFormat.Bgr565 => Expand<Bgr565Texel>(packed),
+        SurfaceFormat.Bgra5551 => Expand<Bgra5551Texel>(packed),
+        SurfaceFormat.Bgra4444 => Expand<Bgra4444Texel>(packed),
+        SurfaceFormat.NormalizedByte2 => Expand<NormalizedByte2Texel>(packed),
+        SurfaceFormat.NormalizedByte4 => Expand<NormalizedByte4Texel>(packed),
+        SurfaceFormat.Rgba1010102 => Expand<Rgba1010102Texel>(packed),
+        SurfaceFormat.Rg32 => Expand<Rg32Texel>(packed),
+        SurfaceFormat.Rgba64 => Expand<Rgba64Texel>(packed),
+        SurfaceFormat.Alpha8 => Expand<Alpha8Texel>(packed),
+        SurfaceFormat.Single => Expand<SingleTexel>(packed),
+        SurfaceFormat.Vector2 => Expand<Vector2Texel>(packed),
+        SurfaceFormat.HdrBlendable or SurfaceFormat.Vector4 => Expand<Vector4Texel>(packed),
+        SurfaceFormat.HalfSingle => Expand<HalfSingleTexel>(packed),
+        SurfaceFormat.HalfVector2 => Expand<HalfVector2Texel>(packed),
+        SurfaceFormat.HalfVector4 => Expand<HalfVector4Texel>(packed),
+        _ => MemoryOwner<byte>.Empty
+    };
 
-            var decompressed = MemoryOwner<byte>.Allocate(span.Length * 4);
-            var decompressedSpan = MemoryMarshal.Cast<byte, Rgba32>(decompressed.Span);
-
-            for (int i = 0; i < span.Length; i++)
-            {
-                span[i].ToRgba32(ref decompressedSpan[i]);
-            }
-
-            return decompressed;
-        }
-
-        // ImageSharp has no pixel types for SurfaceFormat.Single / Vector2, so those two rare formats
-        // pass an explicit converter instead of implementing the whole IPixel<T> surface.
-        static MemoryOwner<byte> Decompress<TTexel>(MemoryOwner<byte> data, Func<TTexel, Rgba32> toRgba32) where TTexel: unmanaged
-        {
-            var span = MemoryMarshal.Cast<byte, TTexel>(data.Span);
-
-            var decompressed = MemoryOwner<byte>.Allocate(span.Length * 4);
-            var decompressedSpan = MemoryMarshal.Cast<byte, Rgba32>(decompressed.Span);
-
-            for (int i = 0; i < span.Length; i++)
-            {
-                decompressedSpan[i] = toRgba32(span[i]);
-            }
-
-            return decompressed;
-        }
+    private static MemoryOwner<byte> Expand<TTexel>(MemoryOwner<byte> packed) where TTexel : unmanaged, IPackedTexel
+    {
+        var rgba = MemoryOwner<byte>.Allocate(packed.Length / Unsafe.SizeOf<TTexel>() * 4);
+        PackedTexels.ToRgba32<TTexel>(packed.Span, rgba.Span);
+        return rgba;
     }
 
     private static SurfaceFormat ParseLegacyFormat(SurfaceFormatLegacy legacy) => legacy switch
@@ -167,9 +145,6 @@ public sealed class Texture2D(SurfaceFormat format, int width, int height, Memor
         _ => throw new NotSupportedException($"Legacy Texture2D surface format '{legacy}' ({(int)legacy}) is not supported.")
     };
 
-    public void WriteTo(Stream stream)
-    {
-        using var image = Image.LoadPixelData<Rgba32>(Data.Span, Width, Height);
-        image.SaveAsPng(stream);
-    }
+    /// <summary>Encodes the texture as a PNG.</summary>
+    public void WriteTo(Stream stream) => PngWriter.Write(stream, Data.Span, Width, Height);
 }

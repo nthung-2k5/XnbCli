@@ -41,9 +41,9 @@ public class Texture2DTests
 
     public static TheoryData<SurfaceFormat, byte[], byte[]> PackedFormats => new()
     {
-        // Bgr565 pure red (0xF800, little-endian) goes through ImageSharp's IPixel conversion
+        // Bgr565 pure red (0xF800, little-endian)
         { SurfaceFormat.Bgr565, [0x00, 0xF8], [255, 0, 0, 255] },
-        // Single / Vector2 have no ImageSharp pixel type and use the explicit converters
+        // float formats
         { SurfaceFormat.Single, BitConverter.GetBytes(1f), [255, 255, 255, 255] },
         { SurfaceFormat.Single, BitConverter.GetBytes(0f), [0, 0, 0, 255] },
         { SurfaceFormat.Vector2, [.. BitConverter.GetBytes(1f), .. BitConverter.GetBytes(0f)], [255, 0, 255, 255] },
