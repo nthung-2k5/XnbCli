@@ -1,11 +1,8 @@
-using NetEscapades.EnumGenerators;
-
 namespace XnbReader.MonoGameShims;
 
 /// <summary>
 ///     Legacy surface formats for XNA Game Studio 1.0, 2.0, 3.0, 3.1
 /// </summary>
-[EnumExtensions]
 internal enum SurfaceFormatLegacy
 {
     Color = 1,

@@ -1,28 +1,59 @@
-﻿using DotMake.CommandLine;
+using System.ComponentModel;
 using Serilog;
 using Serilog.Events;
 using Serilog.Sinks.SystemConsole.Themes;
+using Spectre.Console;
+using Spectre.Console.Cli;
 
 namespace XnbCli;
 
-public abstract class ActionCommand
+public class ActionSettings : CommandSettings
 {
-    [CliArgument(Description = "Input file or folder", ValidationRules = CliValidationRules.ExistingFileOrDirectory)]
-    public string Input { get; set; }
+    [CommandArgument(0, "<input>")]
+    [Description("Input file or folder")]
+    public required string Input { get; set; }
 
-    [CliArgument(Description = "Output file or folder", Required = false, ValidationRules = CliValidationRules.LegalPath)]
+    [CommandArgument(1, "[output]")]
+    [Description("Output file or folder")]
     public string? Output { get; set; }
 
-    [CliOption(Description = "Enables debug verbose printing")]
+    [CommandOption("--debug")]
+    [Description("Enables debug verbose printing")]
     public bool Debug { get; set; }
 
-    [CliOption(Description = "Only prints error messages")]
+    [CommandOption("--errors")]
+    [Description("Only prints error messages")]
     public bool Errors { get; set; }
 
-    protected int Failed { get; set; }
-    protected int Success { get; set; }
+    public override ValidationResult Validate()
+    {
+        if (Debug && Errors)
+        {
+            return ValidationResult.Error("--debug and --errors cannot be used together");
+        }
 
-    public void Run()
+        return File.Exists(Input) || Directory.Exists(Input)
+            ? ValidationResult.Success()
+            : ValidationResult.Error($"Input file or folder not found: {Input}");
+    }
+
+    public LogEventLevel LogLevel => Errors ? LogEventLevel.Error : Debug ? LogEventLevel.Debug : LogEventLevel.Information;
+}
+
+public abstract class ActionCommand<TSettings> : Command<TSettings> where TSettings : ActionSettings
+{
+    // plain fields (not properties) so derived commands can update them atomically
+    // with Interlocked when ProcessFile runs concurrently across files
+    protected int Failed;
+    protected int Success;
+
+    /// <summary>Whether failures should be logged with their full stack trace (set by <c>--debug</c>).</summary>
+    protected bool Verbose { get; private set; }
+
+    // C# 15 collection-expression arguments: the comparer goes straight into the HashSet constructor
+    private static readonly HashSet<string> SupportedExtensions = [with(StringComparer.OrdinalIgnoreCase), ".xnb", ".json"];
+
+    public override int Execute(CommandContext context, TSettings settings, CancellationToken cancellationToken)
     {
         var themes = new AnsiConsoleTheme(new Dictionary<ConsoleThemeStyle, string>
         {
@@ -44,22 +75,44 @@ public abstract class ActionCommand
             [ConsoleThemeStyle.LevelFatal] = "\x1b[38;5;1m"
         });
 
-        var logConf = new LoggerConfiguration().WriteTo.Console(LogEventLevel.Information, "[{Level}] {Message}{NewLine}{Exception}", theme: themes);
+        // The level must be set on the logger, not as the sink's restrictedToMinimumLevel: that argument only
+        // ever raises the bar, so passing Information there silently swallowed every --debug message.
+        Log.Logger = new LoggerConfiguration()
+                     .MinimumLevel.Is(settings.LogLevel)
+                     .WriteTo.Console(outputTemplate: "[{Level}] {Message}{NewLine}{Exception}", theme: themes)
+                     .CreateLogger();
 
-        if (Debug)
+        Verbose = settings.Debug;
+
+        try
         {
-            logConf = logConf.MinimumLevel.Debug();
+            ProcessFiles(settings.Input, settings.Output);
+        }
+        finally
+        {
+            Log.CloseAndFlush();
         }
 
-        if (Errors)
+        AnsiConsole.MarkupLine($"[bold green]Success[/] {Success}");
+        AnsiConsole.MarkupLine($"[bold red]Failed[/] {Failed}");
+
+        // non-zero when anything failed, so scripts and CI can tell
+        return Failed == 0 ? 0 : 1;
+    }
+
+    /// <summary>Records a failed file: one line normally, the whole exception with <c>--debug</c>.</summary>
+    protected void ReportFailure(string input, Exception e)
+    {
+        if (Verbose)
         {
-            logConf = logConf.MinimumLevel.Error();
+            Log.Error(e, "Failed: {input:l}", input);
+        }
+        else
+        {
+            Log.Error("Failed: {input:l}: {message:l}", input, e.Message);
         }
 
-        Log.Logger = logConf.CreateLogger();
-        ProcessFiles(Input, Output);
-        Console.WriteLine("\x1b[32;1mSuccess\x1b[0m {0}", Success);
-        Console.WriteLine("\x1b[31;1mFailed\x1b[0m {0}", Failed);
+        Interlocked.Increment(ref Failed);
     }
 
     protected virtual void ProcessFiles(string input, string? output)
@@ -67,7 +120,7 @@ public abstract class ActionCommand
         if (File.Exists(input))
         {
             // get the new extension
-            string newExt = Path.GetExtension(input) == ".xnb" ? ".json" : ".xnb";
+            string newExt = Path.GetExtension(input).Equals(".xnb", StringComparison.OrdinalIgnoreCase) ? ".json" : ".xnb";
 
             // output is undefined or is a directory
             if (string.IsNullOrEmpty(output))
@@ -85,13 +138,21 @@ public abstract class ActionCommand
         }
         else
         {
-            foreach (string file in Directory.EnumerateFiles(input, "*.*", SearchOption.AllDirectories).Where(file => file.ToLower().EndsWith("json") || file.ToLower().EndsWith("xnb")))
-            {
-                // swap the input base directory with the base output directory for our target directory
-                string newFolder = Path.GetDirectoryName(file)!.Replace(input, output);
-                Directory.CreateDirectory(newFolder);
-                ProcessFiles(file, newFolder);
-            }
+            // fall back to writing alongside the input when no output was given
+            string baseOutput = string.IsNullOrEmpty(output) ? input : output;
+
+            // each file is processed through its own XnbStream/ContentReader instance, so
+            // it's safe to fan the whole directory out across threads
+            Parallel.ForEach(
+                Directory.EnumerateFiles(input, "*.*", SearchOption.AllDirectories).Where(file => SupportedExtensions.Contains(Path.GetExtension(file))),
+                file =>
+                {
+                    // mirror the input's relative directory structure under the base output directory
+                    string relativeDir = Path.GetRelativePath(input, Path.GetDirectoryName(file)!);
+                    string newFolder = relativeDir == "." ? baseOutput : Path.Combine(baseOutput, relativeDir);
+                    Directory.CreateDirectory(newFolder);
+                    ProcessFiles(file, newFolder);
+                });
         }
     }
 

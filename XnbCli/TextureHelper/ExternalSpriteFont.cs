@@ -5,13 +5,25 @@ using XnbReader.MonoGameShims;
 
 namespace XnbCli.TextureHelper;
 
-public record ExternalSpriteFont(string Texture, MemoryOwner<Rectangle> Glyphs, MemoryOwner<Rectangle> Cropping, char[] CharMap, int LineSpacing, float Spacing, Vector3[] Kerning, char? DefaultCharacter) : IDisposable
+/// <summary>
+/// JSON-facing view of a <see cref="SpriteFont"/> whose texture was exported to <see cref="Texture"/> (a file name).
+/// Takes over the font's glyph buffers and returns them to the pool on dispose.
+/// </summary>
+public sealed class ExternalSpriteFont(SpriteFont spriteFont, string texture) : IDisposable
 {
-    public ExternalSpriteFont(SpriteFont spriteFont, string file): this(file, spriteFont.Glyphs, spriteFont.Cropping, spriteFont.CharMap, spriteFont.LineSpacing, spriteFont.Spacing, spriteFont.Kerning, spriteFont.DefaultCharacter) { }
+    // declaration order is the JSON property order
+    public string Texture { get; } = texture;
+    public MemoryOwner<Rectangle> Glyphs { get; } = spriteFont.Glyphs;
+    public MemoryOwner<Rectangle> Cropping { get; } = spriteFont.Cropping;
+    public char[] CharMap { get; } = spriteFont.CharMap;
+    public int LineSpacing { get; } = spriteFont.LineSpacing;
+    public float Spacing { get; } = spriteFont.Spacing;
+    public Vector3[] Kerning { get; } = spriteFont.Kerning;
+    public char? DefaultCharacter { get; } = spriteFont.DefaultCharacter;
+
     public void Dispose()
     {
         Glyphs.Dispose();
         Cropping.Dispose();
-        GC.SuppressFinalize(this);
     }
 }

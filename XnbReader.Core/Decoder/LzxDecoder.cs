@@ -54,8 +54,41 @@ namespace XnbReader.Decoder;
 
 internal class LzxDecoder : IDisposable
 {
-    private static uint[] PositionBase;
-    private static byte[] ExtraBits;
+    // Built once by the type initializer, which the runtime runs exactly once and thread-safely. These used to be
+    // filled lazily from the instance constructor, which raced when files are decoded in parallel: ExtraBits was
+    // published before it was filled, so another thread could build PositionBase from a half-initialized table.
+    private static readonly byte[] ExtraBits = CreateExtraBits();
+    private static readonly uint[] PositionBase = CreatePositionBase(ExtraBits);
+
+    private static byte[] CreateExtraBits()
+    {
+        byte[] extraBits = new byte[52];
+
+        for (int i = 0, j = 0; i <= 50; i += 2)
+        {
+            extraBits[i] = extraBits[i + 1] = (byte)j;
+
+            if (i != 0 && j < 17)
+            {
+                j++;
+            }
+        }
+
+        return extraBits;
+    }
+
+    private static uint[] CreatePositionBase(byte[] extraBits)
+    {
+        uint[] positionBase = new uint[51];
+
+        for (int i = 0, j = 0; i <= 50; i++)
+        {
+            positionBase[i] = (uint)j;
+            j += 1 << extraBits[i];
+        }
+
+        return positionBase;
+    }
 
     private LzxState mState;
 
@@ -70,7 +103,7 @@ internal class LzxDecoder : IDisposable
             throw new UnsupportedWindowSizeRange();
         }
 
-        // let's initialise our state
+        // let's initialize our state
         mState = new LzxState();
         mState.Window = MemoryOwner<byte>.Allocate((int)windowSize);
 
@@ -83,33 +116,6 @@ internal class LzxDecoder : IDisposable
 
         mState.WindowSize = windowSize;
         mState.WindowPosn = 0;
-
-        /* initialize static tables */
-        if (ExtraBits == null)
-        {
-            ExtraBits = new byte[52];
-
-            for (int i = 0, j = 0; i <= 50; i += 2)
-            {
-                ExtraBits[i] = ExtraBits[i + 1] = (byte)j;
-
-                if (i != 0 && j < 17)
-                {
-                    j++;
-                }
-            }
-        }
-
-        if (PositionBase == null)
-        {
-            PositionBase = new uint[51];
-
-            for (int i = 0, j = 0; i <= 50; i++)
-            {
-                PositionBase[i] = (uint)j;
-                j += 1 << ExtraBits[i];
-            }
-        }
 
         /* calculate required position slots */
         if (window == 20)
@@ -564,7 +570,7 @@ internal class LzxDecoder : IDisposable
                         }
 
                         byte[] tempBuffer = new byte[thisRun];
-                        _ = inData.Read(tempBuffer);
+                        inData.ReadExactly(tempBuffer);
                         tempBuffer.CopyTo(window[..(int)windowPosn]);
                         windowPosn += (uint)thisRun;
                         break;

@@ -99,7 +99,8 @@ public sealed partial class XnbReaderGenerator
 
             return readerSpec.CreateSourceWriterWithReaderHeader()
                              .GenerateTypeInfoFactoryHeader(typeMetadata)
-                             .WriteLine($"return ReadBoolean() ? Read{typeMetadata.UnderlyingType.Name}() : default;")
+                             // `: default` would be typed as the underlying T (yielding 0/false, not null): use null
+                             .WriteLine($"return ReadBoolean() ? Read{typeMetadata.UnderlyingType.Name}() : null;")
                              .CompleteSourceFileAndReturnText();
         }
 
@@ -265,7 +266,8 @@ public sealed partial class XnbReaderGenerator
         
         private static void GenerateStaticCustomReaderInvocation(SourceWriter writer, TypeGenerationSpec typeGenerationSpec)
         {
-            writer.WriteLine($"return {typeGenerationSpec.TypeRef.FullyQualifiedName}.Read(this, legacy);");
+            // the legacy layout comes from the file header, so nested custom readers (e.g. a SpriteFont's texture) see it too
+            writer.WriteLine($"return {typeGenerationSpec.TypeRef.FullyQualifiedName}.Read(this, IsLegacy);");
         }
         
         private static SourceText GenerateForUnmanaged(ReaderGenerationSpec readerSpec, TypeGenerationSpec typeMetadata)
@@ -279,7 +281,7 @@ public sealed partial class XnbReaderGenerator
         private static SourceText GetRootClassReaderImplementation(ReaderGenerationSpec readerSpec)
         {
             var writer = readerSpec.CreateSourceWriterWithReaderHeader()
-                                   .WriteLine("protected override object Read(string readerType, bool legacy = false)")
+                                   .WriteLine("protected override object Read(string readerType)")
                                    .Indent()
                                    .WriteLine("_ = Read7BitEncodedInt(); // discard reader, because we know what the type is")
                                    .WriteLine("switch (readerType)")
@@ -289,13 +291,13 @@ public sealed partial class XnbReaderGenerator
             {
                 writer.WriteLine($"""
                                   case {SymbolDisplay.FormatLiteral(rootType.ReaderFormat, true)}:
-                                      return {rootType.TypeGenSpec.CreateTypeInfoMethodName()}(legacy);
+                                      return {rootType.TypeGenSpec.CreateTypeInfoMethodName()}();
                                   """);
             }
             
-            return writer.WriteLine($"""
+            return writer.WriteLine($$"""
                                      default:
-                                         throw new {NotSupportedExceptionTypeRef}();
+                                         throw new {{NotSupportedExceptionTypeRef}}($"Unsupported reader type: {readerType}");
                                      """)
                          .CompleteSourceFileAndReturnText();
         }
@@ -362,7 +364,7 @@ file static class SourceWriterExtensions
     
     public static SourceWriter GenerateTypeInfoFactoryHeader(this SourceWriter writer, TypeGenerationSpec typeMetadata)
     {
-        return writer.WriteLine($"protected {typeMetadata.TypeRef.FullyQualifiedName} {CreateTypeInfoMethodName(typeMetadata)}(bool legacy = false)").Indent();
+        return writer.WriteLine($"protected {typeMetadata.TypeRef.FullyQualifiedName} {CreateTypeInfoMethodName(typeMetadata)}()").Indent();
     }
     
     /// <summary>

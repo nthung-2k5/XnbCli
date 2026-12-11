@@ -1,100 +1,94 @@
-﻿using System.Diagnostics.CodeAnalysis;
-using DotMake.CommandLine;
+﻿using System.Diagnostics;
 using Serilog;
+using Spectre.Console;
+using Spectre.Console.Cli;
 using XnbReader;
 using XnbReader.StardewValley;
 
 namespace XnbCli;
 
-[CliCommand]
-[SuppressMessage("ReSharper", "UnusedType.Global")]
-public class XnbCliCommand
+public sealed class UnpackCommand : ActionCommand<ActionSettings>
 {
-    [CliCommand(Description = "Used to unpack XNB files")]
-    public class UnpackCommand : ActionCommand
+    protected override void ProcessFile(string input, string output)
     {
-        protected override void ProcessFile(string input, string output)
+        try
         {
-#if !DEBUG
-            try
+            // ensure that the input file has the right extension
+            if (!Path.GetExtension(input).Equals(".xnb", StringComparison.InvariantCultureIgnoreCase))
             {
-#endif
-                // ensure that the input file has the right extension
-                if (!Path.GetExtension(input).Equals(".xnb", StringComparison.InvariantCultureIgnoreCase))
-                {
-                    return;
-                }
-
-                using var stream = new XnbStream(File.OpenRead(input));
-                using var reader = new ContentReader(stream, new StardewValleyTypeResolver());
-                _ = reader.LoadObject(legacy: stream.File.Header.IsLegacy);
-                // load the XNB and get the object from it
-                var xnb = stream.File;
-
-                ExportAction.ExportFile(output, xnb);
-                // log that the file was saved
-                Log.Information("Output file saved: {output:l}", output);
-
-                // increase success count
-                Success++;
-#if !DEBUG
-            }
-            catch (Exception e)
-            {
-                // log out the error
-                Log.Error("Filename: {input}\n{ex}\n", input, e.Message);
-                // increase fail count
-                Failed++;
-            }
-#endif
-        }
-    }
-
-    [CliCommand(Description = "Used to pack XNB files (not supported)")]
-    public class PackCommand : ActionCommand
-    {
-        protected override void ProcessFile(string input, string output)
-        {
-            throw new NotSupportedException();
-        }
-    }
-    
-    [CliCommand(Description = "Unpack XNB file and read the first reader only")]
-    public class ListCommand: ActionCommand
-    {
-        protected override void ProcessFiles(string input, string? output)
-        {
-            if (File.Exists(input))
-            {
-                // call the function
-                ProcessFile(input, string.Empty);
-            }
-            else
-            {
-                foreach (string file in Directory.EnumerateFiles(input, "*.xnb", SearchOption.AllDirectories))
-                {
-                    ProcessFile(file, string.Empty);
-                }
+                return;
             }
 
-            var dir = Directory.CreateDirectory(output ?? ".");
-            File.WriteAllLines(Path.Combine(dir.FullName, "readers.txt"), readers);
-            Console.WriteLine("Readers written to {0}", Path.Combine(dir.FullName, "readers.txt"));
-        }
+            using var stream = new XnbStream(File.OpenRead(input));
+            using var reader = new ContentReader(stream, new StardewValleyTypeResolver());
 
-        protected override void ProcessFile(string input, string output)
-        {
-            using var fileStream = File.OpenRead(input);
-            using var stream = new XnbStream(fileStream);
-            // load the XNB and get the reader from it
-            var xnb = stream.File;
-            readers.Add(xnb.Readers[0].Type);
-            
+            ExportAction.ExportFile(output, stream.File, reader.LoadObject());
             // log that the file was saved
-            Log.Information("Reader for file {filename}: {output:l}", Path.GetFileName(input), output);
-            Success++;
+            Log.Information("Output file saved: {output:l}", output);
+
+            // increase success count
+            Interlocked.Increment(ref Success);
         }
-        
-        private readonly HashSet<string> readers = [];
+        catch (Exception e)
+        {
+            // one bad file must not stop the batch; --debug prints the full exception
+            ReportFailure(input, e);
+        }
     }
+}
+
+/// <summary>Placeholder until packing is implemented; hidden from help and fails cleanly instead of crashing.</summary>
+public sealed class PackCommand : ActionCommand<ActionSettings>
+{
+    public override int Execute(CommandContext context, ActionSettings settings, CancellationToken cancellationToken)
+    {
+        AnsiConsole.MarkupLine("[red]Packing XNB files is not supported yet.[/]");
+        return 1;
+    }
+
+    protected override void ProcessFile(string input, string output) => throw new UnreachableException();
+}
+
+public sealed class ListCommand : ActionCommand<ActionSettings>
+{
+    protected override void ProcessFiles(string input, string? output)
+    {
+        if (File.Exists(input))
+        {
+            // call the function
+            ProcessFile(input, string.Empty);
+        }
+        else
+        {
+            foreach (string file in Directory.EnumerateFiles(input, "*.xnb", SearchOption.AllDirectories))
+            {
+                ProcessFile(file, string.Empty);
+            }
+        }
+
+        var dir = Directory.CreateDirectory(output ?? ".");
+        string readersFile = Path.Combine(dir.FullName, "readers.txt");
+        File.WriteAllLines(readersFile, readers);
+        Console.WriteLine("Readers written to {0}", readersFile);
+    }
+
+    protected override void ProcessFile(string input, string output)
+    {
+        try
+        {
+            using var stream = new XnbStream(File.OpenRead(input));
+            // load the XNB and get the reader from it
+            string reader = stream.File.Readers[0].Type;
+            readers.Add(reader);
+
+            Log.Information("Reader for file {filename}: {reader:l}", Path.GetFileName(input), reader);
+            Interlocked.Increment(ref Success);
+        }
+        catch (Exception e)
+        {
+            ReportFailure(input, e);
+        }
+    }
+
+    private readonly HashSet<string> readers = [];
 }

@@ -1,0 +1,11 @@
+<Solution>
+  <Project Path="XnbCli.CecilPorter/XnbCli.CecilPorter.csproj" />
+  <Project Path="XnbCli/XnbCli.csproj" />
+  <Project Path="XnbReader.Attributes/XnbReader.Attributes.csproj" />
+  <Project Path="XnbReader.Core/XnbReader.Core.csproj" />
+  <Project Path="XnbReader.Generator/XnbReader.Generator.csproj" />
+  <Project Path="XnbReader.MonoGameShims/XnbReader.MonoGameShims.csproj" />
+  <Project Path="XnbReader.StardewValley/XnbReader.StardewValley.csproj" />
+  <Project Path="XnbReader.Tests/XnbReader.Tests.csproj" />
+  <Project Path="XnbReader/XnbReader.csproj" />
+</Solution>

@@ -1,9 +1,8 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <TargetFramework>net8.0</TargetFramework>
-        <ImplicitUsings>enable</ImplicitUsings>
-        <Nullable>enable</Nullable>
+        <!-- trimming / Native AOT analyzers: the reader must stay reflection-free -->
+        <IsAotCompatible>true</IsAotCompatible>
         <Company>AowVN.TechGames</Company>
         <AssemblyVersion>1.6.0</AssemblyVersion>
         <FileVersion>1.6.0</FileVersion>

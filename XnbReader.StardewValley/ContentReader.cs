@@ -92,4 +92,5 @@ namespace XnbReader.StardewValley;
 [XnbReadable(typeof(TBin), ReaderOverride = "xTile.Pipeline.TideReader")]
 [XnbReadable(typeof(Effect))]
 [XnbReadable(typeof(BmFont), ReaderOverride = "BmFont.XmlSourceReader")]
+[XnbReadable(typeof(Video))]
 public partial class ContentReader: XnbContentReader;

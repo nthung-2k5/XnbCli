@@ -102,21 +102,23 @@ internal class LzxDecoderStream : Stream
 
     public override bool CanRead => true;
 
-    public override bool CanSeek => false;
+    // decompression fully materializes the output into decompressedStream up front,
+    // so it is always safe to seek within the already-decompressed content.
+    public override bool CanSeek => true;
 
     public override bool CanWrite => false;
 
     public override void Flush() { }
 
-    public override long Length => throw new NotSupportedException();
+    public override long Length => decompressedStream.Length;
 
     public override long Position
     {
-        get => throw new NotSupportedException();
-        set => throw new NotSupportedException();
+        get => decompressedStream.Position;
+        set => decompressedStream.Position = value;
     }
 
-    public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+    public override long Seek(long offset, SeekOrigin origin) => decompressedStream.Seek(offset, origin);
 
     public override void SetLength(long value)
     {

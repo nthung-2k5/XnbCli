@@ -115,54 +115,57 @@ internal static class RoslynExtensions
         return false;
     }
 
-    public static INamedTypeSymbol? GetCompatibleGenericBaseType(this ITypeSymbol type, INamedTypeSymbol? baseType)
+    extension(ITypeSymbol type)
     {
-        if (baseType is null)
+        public INamedTypeSymbol? GetCompatibleGenericBaseType(INamedTypeSymbol? baseType)
         {
-            return null;
-        }
-
-        Debug.Assert(baseType.IsGenericTypeDefinition());
-
-        if (baseType.TypeKind is TypeKind.Interface)
-        {
-            foreach (var interfaceType in type.AllInterfaces)
+            if (baseType is null)
             {
-                if (IsMatchingGenericType(interfaceType, baseType))
+                return null;
+            }
+
+            Debug.Assert(baseType.IsGenericTypeDefinition());
+
+            if (baseType.TypeKind is TypeKind.Interface)
+            {
+                foreach (var interfaceType in type.AllInterfaces)
                 {
-                    return interfaceType;
+                    if (IsMatchingGenericType(interfaceType, baseType))
+                    {
+                        return interfaceType;
+                    }
                 }
             }
-        }
 
-        for (var current = type as INamedTypeSymbol; current != null; current = current.BaseType)
-        {
-            if (IsMatchingGenericType(current, baseType))
+            for (var current = type as INamedTypeSymbol; current != null; current = current.BaseType)
             {
-                return current;
+                if (IsMatchingGenericType(current, baseType))
+                {
+                    return current;
+                }
+            }
+
+            return null;
+
+            static bool IsMatchingGenericType(INamedTypeSymbol candidate, ISymbol baseType)
+            {
+                return candidate.IsGenericType && SymbolEqualityComparer.Default.Equals(candidate.ConstructedFrom, baseType);
             }
         }
 
-        return null;
+        public bool IsGenericTypeDefinition() => type is INamedTypeSymbol { IsGenericType: true } namedType && SymbolEqualityComparer.Default.Equals(namedType, namedType.ConstructedFrom);
 
-        static bool IsMatchingGenericType(INamedTypeSymbol candidate, ISymbol baseType)
+        public bool IsNullableValueType([NotNullWhen(true)] out ITypeSymbol? elementType)
         {
-            return candidate.IsGenericType && SymbolEqualityComparer.Default.Equals(candidate.ConstructedFrom, baseType);
+            if (type.IsValueType && type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } symbol)
+            {
+                elementType = symbol.TypeArguments[0];
+                return true;
+            }
+
+            elementType = null;
+            return false;
         }
-    }
-
-    public static bool IsGenericTypeDefinition(this ITypeSymbol type) => type is INamedTypeSymbol { IsGenericType: true } namedType && SymbolEqualityComparer.Default.Equals(namedType, namedType.ConstructedFrom);
-
-    public static bool IsNullableValueType(this ITypeSymbol type, [NotNullWhen(true)] out ITypeSymbol? elementType)
-    {
-        if (type.IsValueType && type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } symbol)
-        {
-            elementType = symbol.TypeArguments[0];
-            return true;
-        }
-
-        elementType = null;
-        return false;
     }
 
     public static ITypeSymbol GetMemberType(this ISymbol member)

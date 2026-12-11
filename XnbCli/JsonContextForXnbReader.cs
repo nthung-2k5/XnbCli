@@ -1,6 +1,6 @@
 ﻿using System.Text.Json.Serialization;
 using XnbCli.TextureHelper;
-using XnbReader.FileFormat;
+using XnbReader.MonoGameShims;
 using XnbReader.StardewValley;
 using XnbReader.StardewValley.BigCraftables;
 using XnbReader.StardewValley.Buffs;
@@ -40,8 +40,9 @@ using XnbReader.StardewValley.WorldMaps;
 namespace XnbCli;
 
 [JsonSourceGenerationOptions(WriteIndented = true, PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase, IncludeFields = true)]
-[JsonSerializable(typeof(XnbFile))]
+[JsonSerializable(typeof(XnbDocument))]
 [JsonSerializable(typeof(ExternalSpriteFont))]
+[JsonSerializable(typeof(Video))]
 [JsonSerializable(typeof(Dictionary<string, string>))]
 [JsonSerializable(typeof(Dictionary<int, string>))]
 [JsonSerializable(typeof(List<string>))]

@@ -102,7 +102,7 @@ internal sealed class SourceWriter
         }
         else
         {
-            rest = remainingText.Slice(lineLength + 1);
+            rest = remainingText[(lineLength + 1)..];
             isFinalLine = false;
         }
 
@@ -111,7 +111,7 @@ internal sealed class SourceWriter
             lineLength--;
         }
 
-        var next = remainingText.Slice(0, lineLength);
+        var next = remainingText[..lineLength];
         remainingText = rest;
         return next;
     }
@@ -121,15 +121,19 @@ file static class StringBuilderExtensions
 {
     private const char IndentationChar = ' ';
     private const int CharsPerIndentation = 4;
-    public static unsafe StringBuilder AppendSpan(this StringBuilder builder, ReadOnlySpan<char> span)
+
+    extension(StringBuilder builder)
     {
-        fixed (char* ptr = span)
+        public unsafe StringBuilder AppendSpan(ReadOnlySpan<char> span)
         {
-            builder.Append(ptr, span.Length);
+            fixed (char* ptr = span)
+            {
+                builder.Append(ptr, span.Length);
+            }
+
+            return builder;
         }
 
-        return builder;
+        public StringBuilder AddIndentation(int indentation) => builder.Append(IndentationChar, CharsPerIndentation * indentation);
     }
-
-    public static StringBuilder AddIndentation(this StringBuilder sb, int indentation) => sb.Append(IndentationChar, CharsPerIndentation * indentation);
 }

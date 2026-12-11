@@ -2,15 +2,10 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for more information.
 
-#if NET6_0_OR_GREATER
-#endif
-#if NETSTANDARD
-using CommunityToolkit.HighPerformance.Helpers;
-#endif
-    using System.Runtime.CompilerServices;
-    using System.Runtime.InteropServices;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 
-    namespace XnbReader.Buffers;
+namespace XnbReader.Buffers;
 
 /// <summary>
 /// Helpers for working with the <see cref="Array"/> type.
@@ -27,13 +22,7 @@ public static partial class ArrayExtensions
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ref T DangerousGetReference<T>(this T[] array)
     {
-#if NET6_0_OR_GREATER
         return ref MemoryMarshal.GetArrayDataReference(array);
-#else
-        IntPtr offset = RuntimeHelpers.GetArrayDataByteOffset<T>();
-
-        return ref ObjectMarshal.DangerousGetObjectDataReferenceAt<T>(array, offset);
-#endif
     }
 
     /// <summary>
@@ -47,17 +36,6 @@ public static partial class ArrayExtensions
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static ref T DangerousGetReferenceAt<T>(this T[] array, int i)
     {
-#if NET6_0_OR_GREATER
-        ref var r0 = ref MemoryMarshal.GetArrayDataReference(array);
-        ref var ri = ref Unsafe.Add(ref r0, (nint)(uint)i);
-
-        return ref ri;
-#else
-        IntPtr offset = RuntimeHelpers.GetArrayDataByteOffset<T>();
-        ref T r0 = ref ObjectMarshal.DangerousGetObjectDataReferenceAt<T>(array, offset);
-        ref T ri = ref Unsafe.Add(ref r0, (nint)(uint)i);
-
-        return ref ri;
-#endif
+        return ref Unsafe.Add(ref MemoryMarshal.GetArrayDataReference(array), (nint)(uint)i);
     }
 }

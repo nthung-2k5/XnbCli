@@ -1,0 +1,34 @@
+<Project>
+
+    <!--
+        Shared settings for every project in the solution.
+        Projects that must stay on netstandard2.0 (the Roslyn source generator and the
+        attributes assembly it shares with consumers) override TargetFramework in their
+        own .csproj, which is evaluated after this file.
+    -->
+    <PropertyGroup>
+        <TargetFramework>net11.0</TargetFramework>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <!-- Audit transitive packages too, not just direct references. -->
+        <NuGetAuditMode>all</NuGetAuditMode>
+        <!-- Non-exhaustive switch expression: makes adding a case to a C# 15 `union` a compile error until handled. -->
+        <WarningsAsErrors>$(WarningsAsErrors);CS8509</WarningsAsErrors>
+    </PropertyGroup>
+
+    <!--
+        SixLabors.ImageSharp stays on 3.1.12: 3.2.x and 4.x fail Release builds without a paid license key.
+        These 3.1.12 advisories are all in code paths this project never calls (TIFF encode/decode, ICC profile
+        parsing during decoding, HistogramEqualization); we only use Image.LoadPixelData on raw RGBA and SaveAsPng.
+        Suppressed by ID so that any new advisory still surfaces. Re-check if the ImageSharp usage grows.
+    -->
+    <ItemGroup>
+        <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-v76p-62qx-wwq2" /> <!-- tiled fax TIFF decode -->
+        <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-jjfr-hcj7-qf5w" /> <!-- TIFF CCITT T6 encoder -->
+        <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-j9gm-c75j-xc9q" /> <!-- TIFF CCITT T4 encoder -->
+        <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-j3p4-wp97-rph4" /> <!-- HistogramEqualization -->
+        <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-wmxv-xphr-5c9g" /> <!-- BigTIFF IFD decode loop -->
+        <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-gwg2-r3hj-4w44" /> <!-- ICC CLUT parsing (decode) -->
+    </ItemGroup>
+
+</Project>

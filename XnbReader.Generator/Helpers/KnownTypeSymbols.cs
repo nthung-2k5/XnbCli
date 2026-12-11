@@ -14,8 +14,7 @@ internal sealed class KnownTypeSymbols(Compilation compilation)
     // Caches a set of types that will not discard reader despite being a reference type. Populated by the Parser class.
     public HashSet<ITypeSymbol>? DiscardReaderTypes { get; set; }
     
-    public INamedTypeSymbol InterfaceEnumerableType => interfaceEnumerableType ??= Compilation.GetSpecialType(SpecialType.System_Collections_IEnumerable);
-    private INamedTypeSymbol? interfaceEnumerableType;
+    public INamedTypeSymbol InterfaceEnumerableType => field ??= Compilation.GetSpecialType(SpecialType.System_Collections_IEnumerable);
 
     public INamedTypeSymbol? ListOfTType => GetOrResolveType(typeof(List<>), ref listOfTType);
     private Option<INamedTypeSymbol?> listOfTType;
@@ -23,16 +22,12 @@ internal sealed class KnownTypeSymbols(Compilation compilation)
     public INamedTypeSymbol? DictionaryOfTKeyTValueType => GetOrResolveType(typeof(Dictionary<,>), ref dictionaryOfTKeyTValueType);
     private Option<INamedTypeSymbol?> dictionaryOfTKeyTValueType;
 
-    public INamedTypeSymbol ObjectType => objectType ??= Compilation.GetSpecialType(SpecialType.System_Object);
-    private INamedTypeSymbol? objectType;
+    public INamedTypeSymbol ObjectType => field ??= Compilation.GetSpecialType(SpecialType.System_Object);
 
-    public INamedTypeSymbol Int32Type => int32Type ??= Compilation.GetSpecialType(SpecialType.System_Int32);
-    private INamedTypeSymbol? int32Type;
-    public INamedTypeSymbol StringType => stringType ??= Compilation.GetSpecialType(SpecialType.System_String);
-    private INamedTypeSymbol? stringType;
-        
-    public INamedTypeSymbol ArrayType => arrayType ??= Compilation.GetSpecialType(SpecialType.System_Array);
-    private INamedTypeSymbol? arrayType;
+    public INamedTypeSymbol Int32Type => field ??= Compilation.GetSpecialType(SpecialType.System_Int32);
+    public INamedTypeSymbol StringType => field ??= Compilation.GetSpecialType(SpecialType.System_String);
+
+    public INamedTypeSymbol ArrayType => field ??= Compilation.GetSpecialType(SpecialType.System_Array);
 
     public INamedTypeSymbol? XnbReadableAttributeType => GetOrResolveType(ConstStrings.FullXnbReadableAttribute, ref xnbReadableAttributeType);
     private Option<INamedTypeSymbol?> xnbReadableAttributeType;

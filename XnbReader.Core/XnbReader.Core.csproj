@@ -1,18 +1,15 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
     <PropertyGroup>
-        <TargetFramework>net8.0</TargetFramework>
-        <ImplicitUsings>enable</ImplicitUsings>
-        <Nullable>enable</Nullable>
+        <!-- trimming / Native AOT analyzers: the reader must stay reflection-free -->
+        <IsAotCompatible>true</IsAotCompatible>
         <RootNamespace>XnbReader</RootNamespace>
-        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     </PropertyGroup>
     
     <ItemGroup>
-        <PackageReference Include="Microsoft.IO.RecyclableMemoryStream" Version="3.0.0"/>
-        <PackageReference Include="K4os.Compression.LZ4" Version="1.3.7-beta"/>
-        <PackageReference Include="Serilog" Version="3.1.1"/>
-        <PackageReference Include="Serilog.Sinks.Console" Version="5.0.1"/>
+        <PackageReference Include="Microsoft.IO.RecyclableMemoryStream"/>
+        <PackageReference Include="K4os.Compression.LZ4"/>
+        <PackageReference Include="Serilog"/>
     </ItemGroup>
     
     <ItemGroup>

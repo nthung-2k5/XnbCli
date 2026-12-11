@@ -8,18 +8,23 @@ using XnbReader.MonoGameShims.Helpers;
 
 namespace XnbReader.MonoGameShims;
 
-public record Texture2D(SurfaceFormat Format, int Width, int Height, MemoryOwner<byte> Data): IDisposable, ICustomReader<Texture2D>
+/// <summary>
+/// A decoded texture (first mip level, RGBA32, un-premultiplied). Owns a pooled buffer, so it is a class rather than a
+/// record: value equality and <c>with</c> copies would alias the same buffer and lead to double disposal.
+/// </summary>
+public sealed class Texture2D(SurfaceFormat format, int width, int height, MemoryOwner<byte> data) : IDisposable, ICustomReader<Texture2D>
 {
-    public void Dispose()
-    {
-        Data.Dispose();
-        GC.SuppressFinalize(this);
-    }
+    public SurfaceFormat Format { get; } = format;
+    public int Width { get; } = width;
+    public int Height { get; } = height;
+    public MemoryOwner<byte> Data { get; } = data;
+
+    public void Dispose() => Data.Dispose();
 
     public static Texture2D Read(BinaryReader reader, bool legacy = false)
     {
         int formatValue = reader.ReadInt32();
-        var surfaceFormat = legacy ? SurfaceFormatExtensions.Parse(((SurfaceFormatLegacy)formatValue).ToStringFast()) : (SurfaceFormat)formatValue;
+        var surfaceFormat = legacy ? ParseLegacyFormat((SurfaceFormatLegacy)formatValue) : (SurfaceFormat)formatValue;
 
         int width = reader.ReadInt32();
         int height = reader.ReadInt32();
@@ -43,12 +48,12 @@ public record Texture2D(SurfaceFormat Format, int Width, int Height, MemoryOwner
                 break;
             case SurfaceFormat.Color:
                 dataOwner = MemoryOwner<byte>.Allocate(length);
-                _ = reader.Read(dataOwner.Span);
+                reader.BaseStream.ReadExactly(dataOwner.Span);
                 break;
             default:
             {
                 using var temp = MemoryOwner<byte>.Allocate(length);
-                _ = reader.Read(temp.Span);
+                reader.BaseStream.ReadExactly(temp.Span);
 
                 dataOwner = surfaceFormat switch
                 {
@@ -61,8 +66,8 @@ public record Texture2D(SurfaceFormat Format, int Width, int Height, MemoryOwner
                     SurfaceFormat.Rg32 => DecompressPrimitive<Rg32>(temp),
                     SurfaceFormat.Rgba64 => DecompressPrimitive<Rgba64>(temp),
                     SurfaceFormat.Alpha8 => DecompressPrimitive<A8>(temp),
-                    SurfaceFormat.Single => DecompressPrimitive<SinglePixel>(temp),
-                    SurfaceFormat.Vector2 => DecompressPrimitive<Vector2Pixel>(temp),
+                    SurfaceFormat.Single => Decompress<float>(temp, static v => new Rgba32(v, v, v)),
+                    SurfaceFormat.Vector2 => Decompress<Vector2>(temp, static v => new Rgba32(new Vector3(v, 1))),
                     SurfaceFormat.HdrBlendable or SurfaceFormat.Vector4 => DecompressPrimitive<RgbaVector>(temp),
                     SurfaceFormat.HalfSingle => DecompressPrimitive<HalfSingle>(temp),
                     SurfaceFormat.HalfVector2 => DecompressPrimitive<HalfVector2>(temp),
@@ -78,12 +83,25 @@ public record Texture2D(SurfaceFormat Format, int Width, int Height, MemoryOwner
             }
         }
 
+        // discard any remaining mip levels so the stream stays in sync for subsequent reads
+        for (int level = 1; level < levelCount; level++)
+        {
+            int skipLength = reader.ReadInt32();
+            _ = reader.ReadBytes(skipLength);
+        }
+
         var data = dataOwner.Span;
 
         // add the alpha channel into the image
         for (int i = 0; i < data.Length; i += 4)
         {
-            float inverseAlpha = 255f / data[i + 3];
+            byte alpha = data[i + 3];
+            if (alpha == 0)
+            {
+                continue;
+            }
+
+            float inverseAlpha = 255f / alpha;
             data[i] = (byte)Math.Min(MathF.Ceiling(data[i] * inverseAlpha), 255);
             data[i + 1] = (byte)Math.Min(MathF.Ceiling(data[i + 1] * inverseAlpha), 255);
             data[i + 2] = (byte)Math.Min(MathF.Ceiling(data[i + 2] * inverseAlpha), 255);
@@ -94,7 +112,7 @@ public record Texture2D(SurfaceFormat Format, int Width, int Height, MemoryOwner
         static MemoryOwner<byte> DecompressPrimitive<TPixel>(MemoryOwner<byte> data) where TPixel: unmanaged, IPixel<TPixel>
         {
             var span = MemoryMarshal.Cast<byte, TPixel>(data.Span);
-            
+
             var decompressed = MemoryOwner<byte>.Allocate(span.Length * 4);
             var decompressedSpan = MemoryMarshal.Cast<byte, Rgba32>(decompressed.Span);
 
@@ -102,206 +120,56 @@ public record Texture2D(SurfaceFormat Format, int Width, int Height, MemoryOwner
             {
                 span[i].ToRgba32(ref decompressedSpan[i]);
             }
-            
+
+            return decompressed;
+        }
+
+        // ImageSharp has no pixel types for SurfaceFormat.Single / Vector2, so those two rare formats
+        // pass an explicit converter instead of implementing the whole IPixel<T> surface.
+        static MemoryOwner<byte> Decompress<TTexel>(MemoryOwner<byte> data, Func<TTexel, Rgba32> toRgba32) where TTexel: unmanaged
+        {
+            var span = MemoryMarshal.Cast<byte, TTexel>(data.Span);
+
+            var decompressed = MemoryOwner<byte>.Allocate(span.Length * 4);
+            var decompressedSpan = MemoryMarshal.Cast<byte, Rgba32>(decompressed.Span);
+
+            for (int i = 0; i < span.Length; i++)
+            {
+                decompressedSpan[i] = toRgba32(span[i]);
+            }
+
             return decompressed;
         }
     }
+
+    private static SurfaceFormat ParseLegacyFormat(SurfaceFormatLegacy legacy) => legacy switch
+    {
+        SurfaceFormatLegacy.Color => SurfaceFormat.Color,
+        SurfaceFormatLegacy.Bgr32 => SurfaceFormat.Bgr32,
+        SurfaceFormatLegacy.Rgba1010102 => SurfaceFormat.Rgba1010102,
+        SurfaceFormatLegacy.Rg32 => SurfaceFormat.Rg32,
+        SurfaceFormatLegacy.Rgba64 => SurfaceFormat.Rgba64,
+        SurfaceFormatLegacy.Bgr565 => SurfaceFormat.Bgr565,
+        SurfaceFormatLegacy.Bgra5551 => SurfaceFormat.Bgra5551,
+        SurfaceFormatLegacy.Bgra4444 => SurfaceFormat.Bgra4444,
+        SurfaceFormatLegacy.Alpha8 => SurfaceFormat.Alpha8,
+        SurfaceFormatLegacy.NormalizedByte2 => SurfaceFormat.NormalizedByte2,
+        SurfaceFormatLegacy.NormalizedByte4 => SurfaceFormat.NormalizedByte4,
+        SurfaceFormatLegacy.Single => SurfaceFormat.Single,
+        SurfaceFormatLegacy.Vector2 => SurfaceFormat.Vector2,
+        SurfaceFormatLegacy.Vector4 => SurfaceFormat.Vector4,
+        SurfaceFormatLegacy.HalfSingle => SurfaceFormat.HalfSingle,
+        SurfaceFormatLegacy.HalfVector2 => SurfaceFormat.HalfVector2,
+        SurfaceFormatLegacy.HalfVector4 => SurfaceFormat.HalfVector4,
+        SurfaceFormatLegacy.Dxt1 => SurfaceFormat.Dxt1,
+        SurfaceFormatLegacy.Dxt3 => SurfaceFormat.Dxt3,
+        SurfaceFormatLegacy.Dxt5 => SurfaceFormat.Dxt5,
+        _ => throw new NotSupportedException($"Legacy Texture2D surface format '{legacy}' ({(int)legacy}) is not supported.")
+    };
 
     public void WriteTo(Stream stream)
     {
         using var image = Image.LoadPixelData<Rgba32>(Data.Span, Width, Height);
         image.SaveAsPng(stream);
     }
-}
-
-/// <summary>
-/// Stub pixel format for <see cref="SurfaceFormat.Single"/>
-/// </summary>
-file struct SinglePixel : IPixel<SinglePixel>, IPackedVector<float>
-{
-    public PixelOperations<SinglePixel> CreatePixelOperations() => throw new InvalidOperationException();
-
-    public void FromScaledVector4(Vector4 vector)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public Vector4 ToScaledVector4() => throw new InvalidOperationException();
-
-    public void FromVector4(Vector4 vector)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public Vector4 ToVector4() => throw new InvalidOperationException();
-
-    public void FromArgb32(Argb32 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public void FromBgra5551(Bgra5551 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public void FromBgr24(Bgr24 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public void FromBgra32(Bgra32 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public void FromAbgr32(Abgr32 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public void FromL8(L8 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public void FromL16(L16 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public void FromLa16(La16 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public void FromLa32(La32 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public void FromRgb24(Rgb24 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public void FromRgba32(Rgba32 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public void ToRgba32(ref Rgba32 dest)
-    {
-        dest = new Rgba32(PackedValue, PackedValue, PackedValue);
-    }
-
-    public void FromRgb48(Rgb48 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public void FromRgba64(Rgba64 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public bool Equals(SinglePixel other) => throw new InvalidOperationException();
-
-    public float PackedValue { get; set; }
-}
-
-/// <summary>
-/// Stub pixel format for <see cref="SurfaceFormat.Vector2"/>
-/// </summary>
-file struct Vector2Pixel : IPixel<Vector2Pixel>, IPackedVector<Vector2>
-{
-    public PixelOperations<Vector2Pixel> CreatePixelOperations() => throw new InvalidOperationException();
-
-    public void FromScaledVector4(Vector4 vector)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public Vector4 ToScaledVector4() => throw new InvalidOperationException();
-
-    public void FromVector4(Vector4 vector)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public Vector4 ToVector4() => throw new InvalidOperationException();
-
-    public void FromArgb32(Argb32 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public void FromBgra5551(Bgra5551 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public void FromBgr24(Bgr24 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public void FromBgra32(Bgra32 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public void FromAbgr32(Abgr32 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public void FromL8(L8 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public void FromL16(L16 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public void FromLa16(La16 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public void FromLa32(La32 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public void FromRgb24(Rgb24 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public void FromRgba32(Rgba32 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public void ToRgba32(ref Rgba32 dest)
-    {
-        dest = new Rgba32(new Vector3(PackedValue, 1));
-    }
-
-    public void FromRgb48(Rgb48 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public void FromRgba64(Rgba64 source)
-    {
-        throw new InvalidOperationException();
-    }
-
-    public bool Equals(Vector2Pixel other) => throw new InvalidOperationException();
-
-    public Vector2 PackedValue { get; set; }
 }

@@ -1,58 +1,34 @@
-﻿using System.Text;
-using System.Text.RegularExpressions;
+﻿using System.Reflection.Metadata;
 using Serilog;
 
 namespace XnbReader;
 
-public partial class TypeResolver
+/// <summary>
+/// Turns the assembly-qualified reader names stored in XNB files into the short form the generated readers switch on,
+/// e.g. <c>DictionaryReader`2[[System.String, mscorlib, ...],[Foo.Bar, Game, ...]]</c> becomes
+/// <c>DictionaryReader`2[System.String,Foo.Bar]</c>. Override to remap namespaces before simplifying.
+/// </summary>
+public class TypeResolver
 {
-    private static readonly Regex TypeSplit = TypeSplitRegex();
-
-    private static readonly Regex TypeInfoSplit = TypeInfoSplitRegex();
-
     public static readonly TypeResolver Default = new();
 
     public virtual string SimplifyType(string type)
     {
-        var parsed = ParseType(type);
-        string simple = parsed.Type.Split(',')[0];
+        // TypeName (System.Reflection.Metadata) parses generic, nested-generic and assembly-qualified names properly;
+        // fall back to "everything before the first comma" for anything it rejects.
+        string simple = TypeName.TryParse(type, out var parsed) ? Format(parsed) : type.Split(',')[0].Trim();
 
         Log.Debug("Type: {simple}", simple);
+        return simple;
+    }
 
-        StringBuilder fullType = new(simple);
-
-        if (parsed.GenericArgs is not null)
+    private static string Format(TypeName type)
+    {
+        if (!type.IsConstructedGenericType)
         {
-            fullType.Append($"`{parsed.GenericArgs.Length}[").AppendJoin(',', parsed.GenericArgs).Append(']');
+            return type.FullName;
         }
 
-        return fullType.ToString();
+        return $"{type.GetGenericTypeDefinition().FullName}[{string.Join(',', type.GetGenericArguments().Select(Format))}]";
     }
-
-    private static (string Type, string[]? GenericArgs) ParseType(string type)
-    {
-        if (!type.Contains('`'))
-        {
-            return (type, null);
-        }
-
-        var res = TypeSplit.Match(type);
-
-        string tName = res.Groups["TypeName"].Value;
-        string genericArgs = res.Groups["GenericArgs"].Value;
-
-        return (tName, ParseSubtypes(genericArgs).ToArray());
-    }
-
-    private static IEnumerable<string> ParseSubtypes(string types)
-    {
-        var res = TypeInfoSplit.Matches(types);
-        return res.Select(val => val.Groups[1].Value);
-    }
-
-    [GeneratedRegex(@"(?<TypeName>.*?)`\d*\[(?<GenericArgs>.*)\]")]
-    private static partial Regex TypeSplitRegex();
-
-    [GeneratedRegex(@"\[([^\[\]]*?),(?:[^\[\]]*)\]")]
-    private static partial Regex TypeInfoSplitRegex();
 }
